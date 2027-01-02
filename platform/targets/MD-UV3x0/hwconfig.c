@@ -11,12 +11,14 @@
 #include "pinmap.h"
 #include "drivers/SPI/spi_stm32.h"
 #include "drivers/ADC/adc_stm32.h"
+#include "drivers/i2c_stm32.h"
 #include "drivers/GPS/gps_stm32.h"
 #include "core/gps.h"
 
 static pthread_mutex_t nvm_mutex;
 static pthread_mutex_t c6000_mutex;
 static pthread_mutex_t adcMutex;
+static pthread_mutex_t i2c3Mutex;
 
 /**
  * SPI bitbang function for HR_C6000 command interface (U_SPI).
@@ -76,6 +78,7 @@ static void gpsDisable(void *priv)
 CUSTOM_SPI_BUS_DEFINE(c6000_spi, spiC6000_func, NULL, &c6000_mutex);
 STM32_SPI_BUS_DEFINE(nvm_spi, SPI1, &nvm_mutex);
 ADC_STM32_DEVICE_DEFINE(adc1, ADC1, &adcMutex, ADC_COUNTS_TO_UV(3300000, 12))
+I2C_STM32_DEVICE_DEFINE(i2c3, I2C3, &i2c3Mutex)
 
 const struct gpsDevice gps =
 {

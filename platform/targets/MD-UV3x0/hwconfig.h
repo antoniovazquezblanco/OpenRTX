@@ -9,6 +9,7 @@
 
 #include "stm32f4xx.h"
 #include "pinmap.h"
+#include "peripherals/i2c.h"
 
 #ifdef __cplusplus
 
@@ -30,6 +31,7 @@ extern const struct gpsDevice gps;
 extern const struct spiBusCustom c6000_spi;
 extern const struct spiBus nvm_spi;
 extern const struct Adc adc1;
+extern const struct i2cDevice i2c3;
 
 /* Device has a working real time clock */
 #define CONFIG_RTC

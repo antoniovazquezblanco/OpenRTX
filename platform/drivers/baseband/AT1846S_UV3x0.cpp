@@ -8,6 +8,7 @@
 #include "interfaces/delays.h"
 #include "hwconfig.h"
 #include "drivers/baseband/AT1846S.h"
+#include "drivers/i2c_stm32.h"
 
 void AT1846S::init()
 {
@@ -187,9 +188,117 @@ void AT1846S::setOpMode(const AT1846S_OpMode mode)
 /*
  * Implementation of AT1846S I2C interface.
  *
- * On MD-UV3x0 the I2C interface towars the AT1846S is not connected to any
- * hardware peripheral and has to be implemented in software by bit-banging.
+ * The AT1846S bus is wired to PA8 (SCL) and PC9 (SDA), the pins of I2C3.
+ * Targets that define CONFIG_AT1846S_HW_I2C use the peripheral, the others
+ * implement the bus in software by bit-banging.
  */
+
+#ifdef CONFIG_AT1846S_HW_I2C
+
+/*
+ * I2C address of the chip: the 8 bit address byte is 0x5C.
+ * 400kHz is the fastest speed the bus was tested at. The board has pull-ups on
+ * both lines, which the internal ones help to get faster edges: this made a
+ * transfer about 10% shorter.
+ */
+static constexpr uint8_t devAddr = 0x2E;
+static constexpr int i2cTries = 3;
+static constexpr uint8_t i2cAlternateFunc = 4;
+
+/*
+ * A transfer cut short leaves the AT1846S holding SDA low, and neither a stop
+ * nor the reset of the peripheral release it. Clock SCL until the chip lets go
+ * of SDA, with a stop to end the interrupted transfer, and restart the
+ * peripheral.
+ */
+static void recoverBus()
+{
+    gpio_setPin(I2C_SCL);
+    gpio_setPin(I2C_SDA);
+    gpio_setMode(I2C_SCL, OPEN_DRAIN);
+    gpio_setMode(I2C_SDA, OPEN_DRAIN);
+    delayUs(10);
+
+    for (int i = 0; (i < 9) && (gpio_readPin(I2C_SDA) == 0); i++) {
+        gpio_clearPin(I2C_SCL);
+        delayUs(10);
+        gpio_setPin(I2C_SCL);
+        delayUs(10);
+    }
+
+    gpio_clearPin(I2C_SDA);
+    delayUs(10);
+    gpio_setPin(I2C_SDA);
+    delayUs(10);
+
+    gpio_setMode(I2C_SCL, ALTERNATE_OD_PU | ALTERNATE_FUNC(i2cAlternateFunc));
+    gpio_setMode(I2C_SDA, ALTERNATE_OD_PU | ALTERNATE_FUNC(i2cAlternateFunc));
+    i2c_reset(&i2c3);
+}
+
+/*
+ * Make another attempt after a failed transfer, freeing the bus first if the
+ * chip is holding it.
+ */
+static void prepareRetry()
+{
+    if (gpio_readPin(I2C_SDA) == 0)
+        recoverBus();
+
+    delayMs(1);
+}
+
+void AT1846S::i2c_init()
+{
+    gpio_setOutputSpeed(I2C_SCL, HIGH);
+    gpio_setOutputSpeed(I2C_SDA, HIGH);
+    gpio_setMode(I2C_SCL, ALTERNATE_OD_PU | ALTERNATE_FUNC(i2cAlternateFunc));
+    gpio_setMode(I2C_SDA, ALTERNATE_OD_PU | ALTERNATE_FUNC(i2cAlternateFunc));
+    ::i2c_init(&i2c3, I2C_SPEED_400kHz);
+}
+
+void AT1846S::i2c_writeReg16(uint8_t reg, uint16_t value)
+{
+    /*
+     * Beware of endianness!
+     * When writing an AT1846S register, bits 15:8 must be sent first, followed
+     * by bits 7:0.
+     */
+    const uint8_t data[3] = {reg, static_cast<uint8_t>(value >> 8),
+                             static_cast<uint8_t>(value & 0xFF)};
+
+    i2c_acquire(&i2c3);
+
+    for (int i = 0; i < i2cTries; i++) {
+        if (i2c_write(&i2c3, devAddr, data, sizeof(data), true) == 0)
+            break;
+
+        prepareRetry();
+    }
+
+    i2c_release(&i2c3);
+}
+
+uint16_t AT1846S::i2c_readReg16(uint8_t reg)
+{
+    uint8_t data[2] = {0, 0};
+
+    i2c_acquire(&i2c3);
+
+    for (int i = 0; i < i2cTries; i++) {
+        if ((i2c_write(&i2c3, devAddr, &reg, 1, false) == 0) &&
+            (i2c_read(&i2c3, devAddr, data, sizeof(data), true) == 0))
+            break;
+
+        prepareRetry();
+    }
+
+    i2c_release(&i2c3);
+
+    return (data[0] << 8) | data[1];
+}
+
+#else
 
 void _i2c_start();
 void _i2c_stop();
@@ -366,3 +475,5 @@ uint8_t _i2c_read(bool ack)
 
     return value;
 }
+
+#endif /* CONFIG_AT1846S_HW_I2C */

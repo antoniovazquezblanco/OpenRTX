@@ -36,6 +36,9 @@ extern const struct i2cDevice i2c3;
 /* Device has a working real time clock */
 #define CONFIG_RTC
 
+/* AT1846S is controlled through the I2C3 peripheral, not by bit-banging */
+#define CONFIG_AT1846S_HW_I2C
+
 /* Device supports an optional GPS chip */
 #define CONFIG_GPS
 #define CONFIG_GPS_STM32_USART1
